@@ -1,6 +1,16 @@
 import {spawn} from 'node:child_process';
+import {StringDecoder} from 'node:string_decoder';
 
 const TIMEOUT = 3000;
+
+function decodeChunk(
+  decoder: StringDecoder,
+  chunk: Buffer | Uint8Array | string
+): string {
+  return typeof chunk === 'string'
+    ? decoder.end() + chunk
+    : decoder.write(chunk);
+}
 
 function checkUnixCommandExists(command: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -81,20 +91,28 @@ export function readText(): Promise<string> {
       signal: AbortSignal.timeout(TIMEOUT)
     });
 
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
     let stdout = '';
     let stderr = '';
-    proc.stdout.on('data', (chunk) => (stdout += chunk));
-    proc.stderr.on('data', (chunk) => (stderr += chunk));
+    proc.stdout.on('data', (chunk: Buffer | Uint8Array | string) => {
+      stdout += decodeChunk(stdoutDecoder, chunk);
+    });
+    proc.stderr.on('data', (chunk: Buffer | Uint8Array | string) => {
+      stderr += decodeChunk(stderrDecoder, chunk);
+    });
     proc.on('error', (cause) =>
       reject(
         new Error('An error occurred while reading from clipboard', {cause})
       )
     );
-    proc.on('close', (code) =>
+    proc.on('close', (code) => {
+      stdout += stdoutDecoder.end();
+      stderr += stderrDecoder.end();
       code === 0
         ? resolve(stdout.trim())
-        : reject(createUnknownError(command, code, stderr))
-    );
+        : reject(createUnknownError(command, code, stderr));
+    });
   });
 }
 
@@ -151,9 +169,12 @@ export function writeText(text: string): Promise<void> {
       signal: AbortSignal.timeout(TIMEOUT)
     });
 
+    const stderrDecoder = new StringDecoder('utf8');
     let stderr = '';
     let writeError: Error | undefined;
-    proc.stderr.on('data', (chunk) => (stderr += chunk));
+    proc.stderr.on('data', (chunk: Buffer | Uint8Array | string) => {
+      stderr += decodeChunk(stderrDecoder, chunk);
+    });
     proc.on('error', (cause) =>
       reject(new Error('An error occurred while copying', {cause}))
     );
@@ -167,6 +188,7 @@ export function writeText(text: string): Promise<void> {
       // loop) open after the parent exits. Destroy it so callers can exit cleanly.
       proc.stderr?.destroy();
       if (code !== 0) {
+        stderr += stderrDecoder.end();
         return reject(createUnknownError(command, code, stderr));
       }
       writeError ? reject(writeError) : resolve();
