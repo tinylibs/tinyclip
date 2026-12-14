@@ -38,8 +38,9 @@ describe('clipboard', () => {
     ) {
       return {
         stdin: {write: vi.fn(), end: vi.fn(), on: vi.fn()},
-        stdout: {on: vi.fn()},
+        stdout: {on: vi.fn(), setEncoding: vi.fn()},
         stderr: {
+          setEncoding: vi.fn(),
           on: vi.fn((eventName: string, cb: (chunk: unknown) => void) => {
             if (eventName === 'data' && stderrData !== undefined)
               cb(stderrData);
@@ -204,6 +205,29 @@ describe('clipboard', () => {
         expect(error.message).toContain('`pbpaste`');
         expect(error.message).toContain('exited with code 2');
         expect(error.message).toContain('stderr: pbpaste: boom');
+      });
+
+      it('decodes multi-byte characters split across chunks', async () => {
+        const {spawn: realSpawn} =
+          await vi.importActual<typeof import('node:child_process')>(
+            'node:child_process'
+          );
+        // darwin's lookup doesn't spawn `which`, so the mock hits the read itself.
+        vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+        vi.mocked(spawn).mockImplementationOnce((_command, _args, options) =>
+          realSpawn(
+            process.execPath,
+            [
+              '-e',
+              `const b = Buffer.from('😀');
+               process.stdout.write(b.subarray(0, 1));
+               setTimeout(() => process.stdout.write(b.subarray(1)), 50);`
+            ],
+            options
+          )
+        );
+
+        expect(await clipboard.readText()).toEqual('😀');
       });
     });
   });

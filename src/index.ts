@@ -83,6 +83,8 @@ export function readText(): Promise<string> {
 
     let stdout = '';
     let stderr = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stderr.setEncoding('utf8');
     proc.stdout.on('data', (chunk) => (stdout += chunk));
     proc.stderr.on('data', (chunk) => (stderr += chunk));
     proc.on('error', (cause) =>
@@ -153,6 +155,7 @@ export function writeText(text: string): Promise<void> {
 
     let stderr = '';
     let writeError: Error | undefined;
+    proc.stderr.setEncoding('utf8');
     proc.stderr.on('data', (chunk) => (stderr += chunk));
     proc.on('error', (cause) =>
       reject(new Error('An error occurred while copying', {cause}))
